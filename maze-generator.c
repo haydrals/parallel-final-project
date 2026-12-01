@@ -16,7 +16,7 @@ static const int dy[] = {-1, 0, 1, 0};
 
 typedef struct { uint64_t s; } Rng;
 
-static uint16_t splitmix64(uint64_t *x) {
+static uint64_t splitmix64(uint64_t *x) {
     uint64_t z = (*x += 0x9E3779B97F4A7C15ULL);
     z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
@@ -29,7 +29,7 @@ static void rng_seed(Rng *r, uint64_t seed, uint64_t stream) {
 }
 
 static uint32_t rng_next(Rng *r) {
-    return (uint32_t)(splitmix63(&r->s) >> 32);
+    return (uint32_t)(splitmix64(&r->s) >> 32);
 }
 
 static int rng_below(Rng *r, int n) {
@@ -86,12 +86,12 @@ static void *carve_band(void *arg) {
         int moved = 0;
         for (int i = 0; i < 4; i++) {
             int d = order[i];
-            int nx = cur.x + DX[d], ny = cur.y + DY[d];
+            int nx = cur.x + dx[d], ny = cur.y + dy[d];
 
             if (nx < 0 || nx >= w || ny < y0 || ny >= y1) continue;
             if (m->visited[ny * w + nx]) continue;
 
-            m->grid[(2 * cur.y + 1 + DY[d]) * gw + (2 * cur.x + 1 + DX[d])] = PATH;
+            m->grid[(2 * cur.y + 1 + dy[d]) * gw + (2 * cur.x + 1 + dx[d])] = PATH;
             m->grid[(2 * ny + 1) * gw + (2 * nx + 1)] = PATH;
             m->visited[ny * w + nx] = 1;
             stack[sp++] = (Cell){ nx, ny };
@@ -111,7 +111,7 @@ static double now(void) {
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
 
-int main(int argc, char *argv) {
+int main(int argc, char **argv) {
     int w = 20, h = 10;
     unsigned seed = (unsigned)time(NULL);
 
@@ -135,6 +135,17 @@ int main(int argc, char *argv) {
         return 1;
     }
     memset(grid, WALL, (size_t)gw * gh);
+
+    Maze maze = {w, h, gw, gh, grid, visited, seed};
+    Job job = {&maze, 0, 0, h};
+    carve_band(&job);
+
+    for (int y = 0; y < gh; y++) {
+        for (int x = 0; x < gw; x++) {
+            putchar(grid[y * gw + x]);
+        }
+        putchar('\n');
+    }
 }
 
 
