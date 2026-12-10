@@ -202,22 +202,42 @@ static int cpu_count(void)
 #endif
 }
 
+/* Ranges used when an argument is "-" (kept small so output stays readable). */
+#define RAND_COUNT_MIN 1
+#define RAND_COUNT_MAX 10
+#define RAND_DIM_MIN 5
+#define RAND_DIM_MAX 50
+
+/* Parse an integer argument, or pick a random one in [lo, hi] if it is "-". */
+static int arg_int(const char *arg, Rng *r, int lo, int hi)
+{
+    if (strcmp(arg, "-") == 0)
+        return lo + rng_below(r, hi - lo + 1);
+    return atoi(arg);
+}
+
 int main(int argc, char **argv)
 {
     int count = 5, w = 20, h = 10;
     uint64_t seed = random_seed();
     int threads = cpu_count();
 
-    if (argc > 1) count = atoi(argv[1]);
-    if (argc > 2) w = atoi(argv[2]);
-    if (argc > 3) h = atoi(argv[3]);
+    /* Any argument given as "-" is picked at random. These picks use their own
+       random seed, separate from the maze seed, so a fixed maze seed still works
+       alongside random sizes. */
+    Rng arg_rng;
+    rng_seed(&arg_rng, random_seed(), 0x5EED);
+
+    if (argc > 1) count = arg_int(argv[1], &arg_rng, RAND_COUNT_MIN, RAND_COUNT_MAX);
+    if (argc > 2) w = arg_int(argv[2], &arg_rng, RAND_DIM_MIN, RAND_DIM_MAX);
+    if (argc > 3) h = arg_int(argv[3], &arg_rng, RAND_DIM_MIN, RAND_DIM_MAX);
     if (argc > 4 && strcmp(argv[4], "-") != 0) seed = strtoull(argv[4], NULL, 10);
-    if (argc > 5) threads = atoi(argv[5]);
+    if (argc > 5) threads = arg_int(argv[5], &arg_rng, 1, cpu_count());
 
     if (count < 1 || count > MAX_COUNT || w < 2 || h < 2 ||
         w > MAX_DIM || h > MAX_DIM || threads < 1) {
         fprintf(stderr,
-                "Usage: %s [count 1-%d] [width 2-%d] [height 2-%d] [seed|-] [threads>=1]\n",
+                "Usage: %s [count 1-%d|-] [width 2-%d|-] [height 2-%d|-] [seed|-] [threads>=1|-]\n",
                 argv[0], MAX_COUNT, MAX_DIM, MAX_DIM);
         return 1;
     }
