@@ -228,9 +228,14 @@ int main(int argc, char **argv)
     Rng arg_rng;
     rng_seed(&arg_rng, random_seed(), 0x5EED);
 
+    /* A width or height given as "-" is picked fresh for every maze in the bag,
+       so each maze can have a different size. */
+    int rand_w = argc > 2 && strcmp(argv[2], "-") == 0;
+    int rand_h = argc > 3 && strcmp(argv[3], "-") == 0;
+
     if (argc > 1) count = arg_int(argv[1], &arg_rng, RAND_COUNT_MIN, RAND_COUNT_MAX);
-    if (argc > 2) w = arg_int(argv[2], &arg_rng, RAND_DIM_MIN, RAND_DIM_MAX);
-    if (argc > 3) h = arg_int(argv[3], &arg_rng, RAND_DIM_MIN, RAND_DIM_MAX);
+    if (argc > 2 && !rand_w) w = atoi(argv[2]);
+    if (argc > 3 && !rand_h) h = atoi(argv[3]);
     if (argc > 4 && strcmp(argv[4], "-") != 0) seed = strtoull(argv[4], NULL, 10);
     if (argc > 5) threads = arg_int(argv[5], &arg_rng, 1, cpu_count());
 
@@ -241,37 +246,54 @@ int main(int argc, char **argv)
                 argv[0], MAX_COUNT, MAX_DIM, MAX_DIM);
         return 1;
     }
-    if (threads > h) threads = h;
+    if (!rand_h && threads > h) threads = h;
 
-    Maze m = { .w = w, .h = h, .gw = 2 * w + 1, .gh = 2 * h + 1 };
-    m.grid = malloc((size_t)m.gw * m.gh);
-    m.visited = malloc((size_t)w * h);
+    char w_desc[32], h_desc[32];
+    if (rand_w) snprintf(w_desc, sizeof w_desc, "random %d-%d", RAND_DIM_MIN, RAND_DIM_MAX);
+    else snprintf(w_desc, sizeof w_desc, "%d", w);
+    if (rand_h) snprintf(h_desc, sizeof h_desc, "random %d-%d", RAND_DIM_MIN, RAND_DIM_MAX);
+    else snprintf(h_desc, sizeof h_desc, "%d", h);
+
     pthread_t *tid = malloc(sizeof(pthread_t) * (size_t)threads);
     Job *jobs = malloc(sizeof(Job) * (size_t)threads);
-    char *row = malloc((size_t)m.gw * 2 + 1);
-    if (!m.grid || !m.visited || !tid || !jobs || !row) {
+    if (!tid || !jobs) {
         fprintf(stderr, "Out of memory\n");
         return 1;
     }
 
-    printf("Bag of %d maze%s, %dx%d cells, master seed %llu, %d thread%s\n",
-           count, count == 1 ? "" : "s", w, h, (unsigned long long)seed,
+    printf("Bag of %d maze%s, width %s, height %s, master seed %llu, up to %d thread%s\n",
+           count, count == 1 ? "" : "s", w_desc, h_desc, (unsigned long long)seed,
            threads, threads == 1 ? "" : "s");
 
     double gen_time = 0.0;
     uint64_t seed_state = seed;
 
     for (int i = 0; i < count; i++) {
+        /* Pick this maze's size. Fixed sizes stay the same for every maze. */
+        Maze m;
+        m.w = rand_w ? RAND_DIM_MIN + rng_below(&arg_rng, RAND_DIM_MAX - RAND_DIM_MIN + 1) : w;
+        m.h = rand_h ? RAND_DIM_MIN + rng_below(&arg_rng, RAND_DIM_MAX - RAND_DIM_MIN + 1) : h;
+        m.gw = 2 * m.w + 1;
+        m.gh = 2 * m.h + 1;
+        m.grid = malloc((size_t)m.gw * m.gh);
+        m.visited = malloc((size_t)m.w * m.h);
+        char *row = malloc((size_t)m.gw * 2 + 1);
+        if (!m.grid || !m.visited || !row) {
+            fprintf(stderr, "Out of memory\n");
+            return 1;
+        }
+
+        int maze_threads = threads > m.h ? m.h : threads;
         m.seed = splitmix64(&seed_state);
 
         double t0 = now();
-        if (generate_maze(&m, jobs, tid, threads) != 0) {
+        if (generate_maze(&m, jobs, tid, maze_threads) != 0) {
             fprintf(stderr, "pthread_create failed\n");
             return 1;
         }
         gen_time += now() - t0;
 
-        printf("\nMaze %d/%d\n", i + 1, count);
+        printf("\nMaze %d/%d (%dx%d cells)\n", i + 1, count, m.w, m.h);
         for (int y = 0; y < m.gh; y++) {
             char *p = row;
             for (int x = 0; x < m.gw; x++) {
@@ -281,16 +303,17 @@ int main(int argc, char **argv)
             *p++ = '\n';
             fwrite(row, 1, (size_t)(p - row), stdout);
         }
+
+        free(row);
+        free(m.grid);
+        free(m.visited);
     }
 
-    fprintf(stderr, "generated %d maze%s on %d thread%s in %.3f ms (generation only)\n",
+    fprintf(stderr, "generated %d maze%s on up to %d thread%s in %.3f ms (generation only)\n",
             count, count == 1 ? "" : "s", threads, threads == 1 ? "" : "s",
             gen_time * 1e3);
 
-    free(row); 
-    free(m.grid); 
-    free(m.visited);
-    free(tid); 
+    free(tid);
     free(jobs);
     return 0;
 }
