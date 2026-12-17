@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
     if (argc > 2) h = atoi(argv[2]);
     if (argc > 3) seed = (unsigned)strtoul(argv[3], NULL, 10);
 
-    if (w < 2 || h < 2 || w > 500 || h > 500) {
+    if (w < 2 || h < 2 || w > MAX_DIM || h > MAX_DIM) {
         fprintf(stderr, "Invalid maze dimensions\n");
         return 1;
     }
