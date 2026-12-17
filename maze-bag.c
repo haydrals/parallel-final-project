@@ -6,12 +6,10 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
+
 #include <sys/time.h>
 #include <unistd.h>
-#endif
+
 
 #define WALL '#'
 #define PATH ' '
@@ -53,16 +51,6 @@ static int rng_below(Rng *r, int n)
 static uint64_t random_seed(void)
 {
     uint64_t s = 0;
-#ifndef _WIN32
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f)
-    {
-        size_t got = fread(&s, sizeof s, 1, f);
-        fclose(f);
-        if (got == 1)
-            return s;
-    }
-#endif
     return (uint64_t)time(NULL) * 6364136223846793005ULL ^ (uint64_t)clock() ^ (uint64_t)(uintptr_t)&s;
 }
 
@@ -178,28 +166,15 @@ static int generate_maze(Maze *m, Job *jobs, pthread_t *tid, int threads)
 
 static double now(void)
 {
-#ifdef _WIN32
-    LARGE_INTEGER f, c;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return (double)c.QuadPart / (double)f.QuadPart;
-#else
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return (double)tv.tv_sec + (double)tv.tv_usec * 1e-6;
-#endif
 }
 
 static int cpu_count(void)
 {
-#ifdef _WIN32
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    return (int)si.dwNumberOfProcessors;
-#else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n > 0 ? (int)n : 1;
-#endif
 }
 
 /* Ranges used when an argument is "-" (kept small so output stays readable). */
